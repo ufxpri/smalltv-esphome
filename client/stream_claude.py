@@ -105,6 +105,11 @@ def notice(feed):
     return None
 
 
+def sub(m):
+    """The chip beside LIMIT 100%: the plan, auto-detected from the account."""
+    return m.plan
+
+
 _SCREEN = None
 
 
@@ -118,7 +123,7 @@ def screen():
     global _SCREEN
     if _SCREEN is None:
         _SCREEN = bs.Screen(
-            theme=THEME, mascot=draw_mascot, badge=badge, notice=notice,
+            theme=THEME, mascot=draw_mascot, badge=badge, notice=notice, sub=sub,
             feed=bs.Feed("claude", cu.burn_model, REFETCH_SECS,
                          auth=(cu.AuthError,), stale_after=STALE_AFTER),
             gif=bs.GifPick("claude_gif"))

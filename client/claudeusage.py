@@ -19,8 +19,10 @@ Rotate it by logging claude.ai out of all devices, then rewrite that file.
 """
 import datetime as dt
 import json
+import logging
 import os
 import sqlite3
+import time
 from dataclasses import dataclass
 
 import burnmodel as bm
@@ -66,20 +68,66 @@ def load_secret():
     return d["org_id"], d["session_key"]
 
 
-def fetch_org_id(session_key):
-    """The organization uuid for a session key, via claude.ai's org list. Doubles
-    as a validity check — a bad/expired key raises here. Prefers an org that can
-    chat (the personal one) over any read-only/api org."""
+def _fetch_orgs(session_key, timeout=25):
+    """claude.ai's org list for a session key. Raises AuthError on a bad key."""
     from curl_cffi import requests
     r = requests.get("https://claude.ai/api/organizations",
                      cookies={"sessionKey": session_key.strip()},
                      headers={"anthropic-client-platform": "web_claude_ai",
                               "accept": "*/*", "referer": "https://claude.ai/new"},
-                     impersonate="chrome", timeout=25)
+                     impersonate="chrome", timeout=timeout)
     if r.status_code in (401, 403):
         raise AuthError("세션 키가 유효하지 않거나 만료되었습니다")
     r.raise_for_status()
-    orgs = r.json()
+    return r.json()
+
+
+def plan_label(org):
+    """The plan's current marketing name, from an org record. `rate_limit_tier`
+    still carries the old internal names — Max 20x was renamed **Ultra** on
+    2026-10-30 (and Max 5x is now plain Max) — so map them rather than echo."""
+    tier = (org.get("rate_limit_tier") or "").lower()
+    caps = org.get("capabilities") or []
+    if "max_20x" in tier:
+        return "ULTRA"
+    if "max_5x" in tier or "claude_max" in caps:
+        return "MAX"
+    if "claude_pro" in caps or "pro" in tier:
+        return "PRO"
+    if org.get("raven_type"):
+        return "TEAM"
+    return "FREE" if "chat" in caps else ""
+
+
+PLAN_TTL = 30 * 60        # a plan changes rarely; don't spend a request a poll on it
+_plan = {"at": 0.0, "label": ""}
+
+
+def current_plan():
+    """The saved org's plan label, refreshed every PLAN_TTL. Best-effort: a failed
+    lookup keeps the last known label (and retries next TTL) rather than failing
+    the usage poll that called it."""
+    if time.monotonic() - _plan["at"] < PLAN_TTL and _plan["at"]:
+        return _plan["label"]
+    _plan["at"] = time.monotonic()
+    try:
+        org_id, key = load_secret()
+        org = next((o for o in _fetch_orgs(key) if o.get("uuid") == org_id), None)
+        if org is not None:
+            label = plan_label(org)
+            if label != _plan["label"]:
+                logging.getLogger("claude").info("plan: %s", label or "?")
+            _plan["label"] = label
+    except Exception as e:
+        logging.getLogger("claude").debug("plan lookup failed: %s", e)
+    return _plan["label"]
+
+
+def fetch_org_id(session_key):
+    """The organization uuid for a session key, via claude.ai's org list. Doubles
+    as a validity check — a bad/expired key raises here. Prefers an org that can
+    chat (the personal one) over any read-only/api org."""
+    orgs = _fetch_orgs(session_key)
     if not orgs:
         raise ValueError("이 세션 키로 조직을 찾지 못했습니다")
     for o in orgs:
@@ -198,8 +246,7 @@ def fetch_gauges(now=None):
 
 @dataclass
 class BurnModel(bm.BurnModel):
-    """The shared burn model, unextended: the claude.ai feed polls, so every
-    reading is current and every field the screen wants is already in the base.
+    """The shared burn model plus the plan it was read under.
 
     The curve is *observed*, not reconstructed: every burn_model() call appends
     the API's current utilization to a per-window history file, and each bar is
@@ -208,13 +255,23 @@ class BurnModel(bm.BurnModel):
     linear interpolation between the surrounding samples. The recent slope of
     the observed curve, extended to 100%, is the limit projection.
     """
+    _: bm.KW_ONLY
+    plan: str = ""           # "ULTRA" / "MAX" / "PRO" / ... ("" = unknown)
 
 
 HISTORY_FILE = cfg_mod.config_dir() / "claude_burn_history.json"
+WEEK_HISTORY_FILE = cfg_mod.config_dir() / "claude_week_history.json"
+WEEK_MIN_GAP = 300.0       # 5-min samples: ~2k per week keeps the file small
+SLOT_H = 12               # pace view: the week as 14 half-day slices (06–18, 18–06
+                          # in KST, since the weekly reset falls on 18:00)
+SLOTS = 7 * 24 // SLOT_H
+SLOT_NBINS = 12           # 1-hour bins
 
 
 def burn_model(now=None):
-    """Live burn model for the session window. Raises if there's no session window.
+    """Live burn model: the 5-hour session window when the account has one, else
+    (verified Ultra has no session limit) the weekly pace, zoomed to the
+    current half-day slice.
 
     Appends the current API utilization to the per-window history, then builds
     the whole curve from those observations — past bars are frozen fact, not a
@@ -222,9 +279,12 @@ def burn_model(now=None):
     now = now or dt.datetime.now(dt.timezone.utc)
     raw = fetch_raw()
     byk = {g.key: g for g in parse(raw, now)}
+    plan = current_plan()
     sess = byk.get("five_hour")
     if not sess:
-        raise ValueError("활성 세션 한도 정보가 없습니다")
+        if "weekly_all" not in byk:
+            raise ValueError("사용량 한도 정보가 없습니다")
+        return pace_model(byk["weekly_all"], now, plan)
     util = sess.usage * 100.0
     window_h = WINDOW_SECS["five_hour"] / 3600.0
     # The session window is a FIXED [reset, next-reset] span (e.g. 15:10–20:10);
@@ -234,7 +294,38 @@ def burn_model(now=None):
     end_dt = start_dt + dt.timedelta(hours=window_h)
     weekly = byk["weekly_all"].usage * 100.0 if "weekly_all" in byk else 0.0
     return bm.build(BurnModel, util, weekly, start_dt, end_dt, window_h, now,
-                    samples, BURN_NBINS)
+                    samples, BURN_NBINS, plan=plan)
+
+
+def pace_model(wk, now, plan=""):
+    """The weekly usage curve, zoomed to the current half-day slice.
+
+    The week is cut into SLOTS equal slices counted from the weekly reset (so the
+    last ends exactly when the week does; with an 18:00 reset they run 06–18 and
+    18–06). The chart is NOT the slice's own usage — it is the whole week's
+    cumulative usage, rescaled so 0 is the allowance at the slice's start and 100
+    the allowance at its end. A slice that inherits unspent budget therefore
+    opens below zero, and one that runs ahead goes past 100. The weekly reading
+    is recorded into its own history, so the bars — and the level the slice
+    opened at — are observations, like the session view's.
+    """
+    share = 100.0 / SLOTS
+    weekly = wk.usage * 100.0
+    end_dt = now + dt.timedelta(seconds=wk.resets_in)
+    wk_start, samples = bm.history_samples(WEEK_HISTORY_FILE, end_dt, SLOTS * SLOT_H, now,
+                                           weekly, min_gap=WEEK_MIN_GAP)
+    k = min(SLOTS - 1, max(0, int((now - wk_start).total_seconds() // (SLOT_H * 3600))))
+    s_start = wk_start + dt.timedelta(hours=k * SLOT_H)
+    allotted = k * share                      # allowance through the slice's start
+
+    def scale(u):
+        return (u - allotted) / share * 100.0
+
+    base = scale(bm.level_at(samples, wk_start, s_start))
+    s_samples = [(t, scale(u)) for t, u in samples if t > s_start]
+    return bm.build(BurnModel, scale(weekly), weekly, s_start,
+                    s_start + dt.timedelta(hours=SLOT_H), float(SLOT_H), now, s_samples,
+                    SLOT_NBINS, base=base, slot=k + 1, nslots=SLOTS, plan=plan)
 
 
 if __name__ == "__main__":

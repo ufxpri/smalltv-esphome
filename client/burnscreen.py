@@ -126,19 +126,21 @@ class Theme:
     track: tuple          # window track / axes
     dim: tuple            # empty weekly blocks
     sparks: tuple = ()    # burst colors; defaults to (white, fg, use, warn)
+    under: tuple = (122, 140, 214)   # pace view: bars below 0 (budget still banked)
 
     def __post_init__(self):
         if not self.sparks:
             self.sparks = ((255, 255, 255), self.fg, self.use, self.warn)
 
-    def proj(self, pct):
+    def proj(self, pct, use=None):
         """Projected bars warm from the usage accent toward WARN and then CRIT as
         they approach the limit, so a run that ends badly looks wrong before you
-        read it."""
+        read it. `use` overrides the starting color (a bar below zero)."""
+        use = use or self.use
         if pct <= 50:
-            return self.use
+            return use
         if pct <= 85:
-            return _lerp(self.use, self.warn, (pct - 50) / 35.0)
+            return _lerp(use, self.warn, (pct - 50) / 35.0)
         return _lerp(self.warn, self.crit, min(1.0, (pct - 85) / 15.0))
 
 
@@ -204,6 +206,7 @@ class GifPick:
 X0, X1 = 33, 230
 TOP, BASE = 46, 150
 GBOX = (172, 164, 230, 208)   # gif / mascot box (x0,y0,x1,y1) — right-side accent
+SCALE_MIN, SCALE_MAX = -300.0, 300.0   # y-axis stretch limits (daily view's carry-over)
 
 
 def box(d, x0, y0, x1, y1, fill):
@@ -212,7 +215,8 @@ def box(d, x0, y0, x1, y1, fill):
 
 def _ghost_box(d, x0, y0, x1, y1, color):
     """An unfilled bar outlined in dashes — a projection, not a measurement.
-    The baseline is left open; the chart's own axis already draws it."""
+    y0 is the tip, y1 the zero line (either may be above the other); the zero
+    side is left open, since the chart's own axis already draws it."""
     _dash(d, x0, y0, x1, y0, color, 1, 3, 3)
     for x in (x0, x1):
         _dash(d, x, y0, x, y1, color, 1, 3, 3)
@@ -438,45 +442,72 @@ def render(m, th, mascot, badge, fx, gif=None, t=0.0, sub=""):
     d.text((px(10), px(6)), th.title, font=font(15, True), fill=th.fg)
     tw = 10 + 9.0 * len(th.title) + 9       # mono advance at 15px, plus a gap
     d.text((px(tw), px(8)), "▶", font=font(11), fill=accent)
-    d.text((px(tw + 18), px(6)), f"{round(m.bin_min)}min", font=font(15, True), fill=th.fg)
+    # the bin width, or — in the pace view — which slice of the week this is
+    span = f"{m.slot}/{m.nslots}" if m.slot else f"{round(m.bin_min)}min"
+    d.text((px(tw + 18), px(6)), span, font=font(15, True), fill=th.fg)
     d.text((px(230), px(8)), badge[0], font=font(11, badge[0].startswith("!")),
            fill=badge[1], anchor="ra")
-    d.text((px(10), px(28)), "LIMIT 100%", font=font(11), fill=accent)
-    if sub:
-        d.text((px(80), px(28)), sub[:9].upper(), font=font(11), fill=th.gray)
+    limit = "PACE 100%" if m.slot else "LIMIT 100%"
+    d.text((px(10), px(28)), limit, font=font(11), fill=accent)
+    if sub:                       # the plan (or scoped limit) as a chip
+        word = sub[:9].upper()
+        cx0 = 10 + 6.6 * len(limit) + 6
+        cx1 = cx0 + 5.4 * len(word) + 8
+        d.rounded_rectangle([px(cx0), px(27), px(cx1), px(40)], radius=px(3),
+                            fill=th.track)
+        d.text((px((cx0 + cx1) / 2), px(33.5)), word, font=font(9, True), fill=th.fg,
+               anchor="mm")
     d.text((px(230), px(28)), f"RESET ▸{clk(m.end_dt)}", font=font(11), fill=th.gray,
            anchor="ra")
 
-    # limit reference line (top of chart) + window track (baseline / x-axis)
-    d.line([px(X0), px(TOP), px(X1), px(TOP)], fill=accent, width=px(2))
-    d.line([px(X0), px(BASE), px(X1), px(BASE)], fill=th.track, width=px(1))
+    # ---- vertical scale: 0..100, stretched below 0 for a pace slice that
+    # inherits unspent budget and above 100 for one running ahead (both capped,
+    # so one extreme reading can't flatten the rest into a line) ----
+    seen = m.cum_pct[:m.now_bin + 1] + [m.util]
+    lo = max(SCALE_MIN, min(0.0, min(seen)))
+    hi = min(SCALE_MAX, max(100.0, max(seen)))
+
+    def y(p):
+        p = min(max(p, lo), hi)
+        return BASE - (p - lo) / (hi - lo) * (BASE - TOP)
+
+    y0, y100 = y(0.0), y(100.0)
+    # limit reference line + window track (the zero line, i.e. the x-axis)
+    d.line([px(X0), px(y100), px(X1), px(y100)], fill=accent, width=px(2))
+    d.line([px(X0), px(y0), px(X1), px(y0)], fill=th.track, width=px(1))
 
     # ---- bars ----
     bw = (X1 - X0) / nbins
 
-    def y(p):
-        return BASE - (p / 100.0) * (BASE - TOP)
-
     # ---- y axis: the used % rides it at its own height (0 and 100 yield to it) ----
     d.line([px(X0 - 2), px(TOP), px(X0 - 2), px(BASE)], fill=th.track, width=px(1))
     ylev = y(m.util)
-    for lvl, lab in ((TOP, "100"), (BASE, "0")):
+    for lvl, lab in ((y100, "100"), (y0, "0")):
         if abs(ylev - lvl) > 9:
             d.text((px(X0 - 6), px(lvl)), lab, font=font(8), fill=th.gray, anchor="rm")
-    d.line([px(X0 - 5), px(ylev), px(X0 - 2), px(ylev)], fill=accent, width=px(1))
-    d.text((px(X0 - 7), px(ylev)), f"{round(m.util)}%", font=font(10, True),
-           fill=accent, anchor="rm")
+    # Below zero (pace view: budget still banked) is drawn in its own color, so
+    # the two sides of the line read apart at a glance; verdicts still win.
+    def side(p):
+        return th.under if p < 0 and not locked else accent
+
+    d.line([px(X0 - 5), px(ylev), px(X0 - 2), px(ylev)], fill=side(m.util), width=px(1))
+    ulab = f"{round(m.util)}%"
+    d.text((px(X0 - 7), px(ylev)), ulab, font=font(10 if len(ulab) <= 4 else 8, True),
+           fill=side(m.util), anchor="rm")
+
+    def bar(x0, p, x1):          # a bar grows from the zero line, up or down
+        return [px(x0), px(min(y(p), y0)), px(x1), px(max(y(p), y0))]
 
     binh = m.bin_min / 60.0
     for k in range(nbins):
         cx = X0 + bw * k + bw / 2
         x0, x1 = cx - bw * 0.36, cx + bw * 0.36
         if k <= m.now_bin:                                 # measured: a solid bar
-            col = th.fg if k == m.now_bin else accent
-            d.rectangle([px(x0), px(y(m.cum_pct[k])), px(x1), px(BASE)], fill=col)
+            col = th.fg if k == m.now_bin else side(m.cum_pct[k])
+            d.rectangle(bar(x0, m.cum_pct[k], x1), fill=col)
         else:                                              # projected: a ghost bar
-            p = min(100.0, m.util + max(0.0, m.slope) * ((k + 1) * binh - m.elapsed_h))
-            _ghost_box(d, x0, y(p), x1, BASE, th.proj(p))
+            p = min(hi, m.util + max(0.0, m.slope) * ((k + 1) * binh - m.elapsed_h))
+            _ghost_box(d, x0, y(p), x1, y0, th.proj(p, th.under if p < 0 else None))    # tip, then the zero line
 
     nb = m.now_bin
     cxn = X0 + bw * nb + bw / 2
@@ -495,7 +526,10 @@ def render(m, th, mascot, badge, fx, gif=None, t=0.0, sub=""):
     # ---- the two deadlines, side by side: whichever lands first is what happens.
     # RESET is the one you can't argue with, so it gets the big type; RUNOUT is
     # the projection racing it, colored by which of the two wins.
-    runout = "0:00" if locked else hhmm(m.hits_in_h)
+    # A slice's runout past its own end means "not in this slice" — and can run
+    # to three-digit hours that would collide with RESET IN — so it reads as never.
+    beyond = m.slot and m.hits_in_h > m.reset_h
+    runout = "0:00" if locked or m.util >= 100.0 else hhmm(math.inf if beyond else m.hits_in_h)
     d.text((px(10), px(165)), "RUNOUT", font=font(9), fill=th.gray)
     d.text((px(8), px(179)), runout, font=font(20, True), fill=concl)
     # The reset is an instant, so count down to it from the wall clock rather than
