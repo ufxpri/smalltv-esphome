@@ -28,3 +28,10 @@ is NOT covered by the MIT license above. It keeps ESPHome's license:
   - st7789v.cpp, st7789v.h  — GNU GPL v3 (Copyright (c) 2019 ESPHome)
   - display.py, __init__.py — MIT       (Copyright (c) 2019 ESPHome)
 See components/st7789v/LICENSE for the full terms.
+
+--------------------------------------------------------------------------------
+Exception: client/assets/mascots/
+
+The image files in that directory are third-party mascot artwork (Anthropic's
+Clawd, OpenAI's Codex pet) and are NOT covered by the MIT license above. All
+rights remain with their owners; see client/assets/mascots/NOTICE.

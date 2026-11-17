@@ -39,7 +39,9 @@ a = Analysis(
     # No gifs/ here on purpose: stickers are user content, and baking them in
     # would mean rebuilding the exe to add one. A frozen build reads them from
     # the config dir instead — see stream.gif_dir().
-    datas=_cc_datas,
+    # The mascot art is part of the app (not user content), so it is bundled
+    # at the same relative path burnscreen.MASCOT_DIR resolves from source.
+    datas=_cc_datas + [("../assets/mascots", "assets/mascots")],
     # The panel and the stream sources aren't imported by the widget — they are
     # re-entered through `smalltv_widget.py --run <script>` (see stream.command),
     # so name them explicitly or PyInstaller won't bundle them.

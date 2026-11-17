@@ -63,6 +63,9 @@ no component teardown, so `mode` switching is *not* isolation.
     cookie is saved. Edits to layout go in `burnscreen`, to the curve in
     `burnmodel` — the two screens are meant to stay identical apart from color.
   - `stream.py` — runs exactly one source at a time (the device takes one client).
+  - `assets/mascots/` — Clawd GIFs + the Codex pet spritesheet the usage screens
+    play per `burnscreen.Mood`. Third-party art, **not MIT** — see its `NOTICE`;
+    bundled into the widget by the spec. Nothing is downloaded at runtime.
   - `control_panel.py` — **the UI**: local web page (`:8787`) for sources, brightness,
     tickers, device address, and a live monitor. Also the settings page.
   - `widget/` + `smalltv_widget.py` — tray app that only supervises the panel

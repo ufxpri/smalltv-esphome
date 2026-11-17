@@ -6,8 +6,8 @@ window: 30-min bins, real clock times along the x-axis, and the live usage %
 riding the y-axis at its own height. Solid bars are measured; the bins ahead
 are dashed ghost bars at the projected level, warming toward red as they near
 the limit, so the bin that reaches it is the one that runs you out. Below: the
-two deadlines racing each other — RUNOUT and RESET IN — plus the hand-drawn Claude
-mascot (or a panel-picked GIF) and a weekly segment bar. Usage gains fire
+two deadlines racing each other — RUNOUT and RESET IN — plus Clawd acting out the
+verdict (or a panel-picked GIF) and a weekly segment bar. Usage gains fire
 micro-burst particle pops over the NOW bar.
 
     python stream_claude.py [--host IP]
@@ -49,8 +49,8 @@ THEME = bs.Theme(
     dim=(42, 38, 34),
 )
 
-# hand-drawn Claude mascot (the default box content): a coral blob that bobs,
-# blinks, and has a twinkling star antenna. Drawn directly — no GIF file.
+# hand-drawn Claude mascot — the fallback when the Clawd GIFs below are missing:
+# a coral blob that bobs, blinks, and has a twinkling star antenna.
 MC_D = (168, 86, 62)      # shaded belly / feet
 MC_L = (233, 150, 118)    # cheeks
 MC_EYE = (34, 26, 22)
@@ -88,6 +88,27 @@ def draw_mascot(d, t):
     box(d, cx - 1, tip - 1, cx + 1, tip + 1, THEME.warn)
 
 
+# Clawd, the Claude Code mascot, shipped in assets/mascots/ (see its NOTICE).
+# One GIF per mood; any that can't be read falls back to CALM's, and with none
+# at all the box shows draw_mascot above.
+MOOD_GIFS = {
+    bs.Mood.CALM: "claude-blink.gif",       # strolling, blinking
+    bs.Mood.BUSY: "claude-confetti.gif",    # usage went up — a little celebration
+    bs.Mood.DANGER: "claude-dizzy.gif",     # pumping iron: straining toward the limit
+    bs.Mood.LOCKED: "claude-flag.gif",      # finish flag: this window is done
+}
+
+
+def _gif_loader(name):
+    return lambda: bs.gif_frames(os.path.join(bs.MASCOT_DIR, name), key_bg=True)
+
+
+def mascot():
+    """Clawd, one sticker GIF per mood, over draw_mascot."""
+    return bs.Mascot({k: _gif_loader(v) for k, v in MOOD_GIFS.items()}, draw_mascot,
+                     THEME.bg, name="claude")
+
+
 def badge(m, stale):
     """The top-right readout: how the feed is doing, or how fast usage is moving."""
     if stale:   # fetches have been failing for a while — the numbers are old
@@ -123,7 +144,7 @@ def screen():
     global _SCREEN
     if _SCREEN is None:
         _SCREEN = bs.Screen(
-            theme=THEME, mascot=draw_mascot, badge=badge, notice=notice, sub=sub,
+            theme=THEME, mascot=mascot(), badge=badge, notice=notice, sub=sub,
             feed=bs.Feed("claude", cu.burn_model, REFETCH_SECS,
                          auth=(cu.AuthError,), stale_after=STALE_AFTER),
             gif=bs.GifPick("claude_gif"))

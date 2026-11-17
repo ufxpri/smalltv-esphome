@@ -1,0 +1,19 @@
+Mascot artwork used by the usage screens (stream_claude.py, stream_codex.py).
+
+These files are NOT covered by the repository's MIT license. They are third-party
+artwork, included unmodified so the screens work offline and without fetching
+anything at runtime. All rights remain with their owners.
+
+  claude-blink.gif, claude-confetti.gif, claude-dizzy.gif, claude-flag.gif
+    Clawd, the Claude Code mascot. Claude, Claude Code and Clawd are trademarks
+    of Anthropic, PBC.
+
+  codex-spritesheet-v4.webp
+    The "codex" pet from the Codex CLI's built-in pet catalog
+    (github.com/openai/codex, codex-rs/tui/src/pets/catalog.rs), as served at
+    https://persistent.oaistatic.com/codex/pets/v1/codex-spritesheet-v4.webp
+    Codex and OpenAI are trademarks of OpenAI. Layout: 8 columns x 9 rows of
+    192x208 frames; the row-per-animation table is in stream_codex.PET_MOODS.
+
+This project is not affiliated with or endorsed by Anthropic or OpenAI. If you
+are a rights holder and want a file removed, open an issue.

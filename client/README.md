@@ -79,8 +79,10 @@ thread and sorts failures into the three states a screen can show (live model /
 key to re-save / nothing to read). `burnscreen.run()` is the stream loop. The
 verdict a screen colours itself by is `burnmodel.BurnModel.state`, defined once
 on the base class; a feed subclasses it for its own extra fields and may
-override only `live`. Layout goes in `burnscreen`, the curve in `burnmodel` —
-neither belongs in a source file.
+override only `live`. The mascot is a `burnscreen.Mascot`: a loop per
+`burnscreen.Mood` (calm / busy / danger / locked, derived from that same verdict
+by `Mood.of`) plus a hand-drawn fallback; a source supplies only the art. Layout
+goes in `burnscreen`, the curve in `burnmodel` — neither belongs in a source file.
 
 The feeds differ, and that is the only behavioural difference between them:
 

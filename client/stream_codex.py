@@ -3,10 +3,10 @@
 
 The same screen as `stream_claude` — burn histogram over the fixed
 reset-to-reset window, ghost bars for the projection, RUNOUT racing RESET IN, a
-weekly segment bar — rendered from a cool teal palette with a pixel-art terminal
-in the mascot box instead of the Claude creature. The layout lives in
-`burnscreen.Screen`; this file supplies only the palette, the terminal, how
-the header reads, and the feed.
+weekly segment bar — rendered from a cool teal palette with the official Codex
+pet in the mascot box instead of Clawd (a pixel-art terminal stands in if
+its art can't be read). The layout lives in `burnscreen.Screen`; this file
+supplies only the palette, the mascot, how the header reads, and the feed.
 
     python stream_codex.py [--host IP]
 
@@ -16,9 +16,12 @@ matter which machine is actually running Codex. With no cookie saved it falls
 back to the local session logs, and then the badge reads IDLE + how long since
 Codex last logged anything, rather than a trend that feed can't actually see.
 """
+import functools
 import os
 import sys
 import time
+
+from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -130,6 +133,46 @@ def draw_terminal(d, t):
         box(d, end_x, end_y - 1, end_x + GLYPH, end_y + 3, THEME.fg)
 
 
+# The official Codex pet — the spritesheet the Codex CLI's /pets uses
+# (openai/codex: codex-rs/tui/src/pets), shipped in assets/mascots/ (see its
+# NOTICE). If it can't be read, the box shows draw_terminal above.
+PET_FILE = "codex-spritesheet-v4.webp"
+PET_FW, PET_FH, PET_COLS, PET_ROWS = 192, 208, 8, 9     # per catalog.rs
+
+# mood -> (sheet row, ms per frame), from the CLI's animation table
+# (pets/model.rs). Calm uses the CLI's own idle timing.
+PET_MOODS = {
+    bs.Mood.CALM: (0, [1680, 660, 660, 840, 840, 1920]),   # idle
+    bs.Mood.BUSY: (7, [120] * 6),                          # running: typing on a laptop
+    bs.Mood.DANGER: (5, [140] * 8),                        # failed: hands on head
+    bs.Mood.LOCKED: (6, [150] * 6),                        # waiting: out until the reset
+}
+
+
+@functools.lru_cache(maxsize=1)
+def _pet_sheet():
+    """The spritesheet, decoded once for all four moods' rows."""
+    sheet = Image.open(os.path.join(bs.MASCOT_DIR, PET_FILE)).convert("RGBA")
+    if sheet.size != (PET_FW * PET_COLS, PET_FH * PET_ROWS):
+        raise ValueError(f"unexpected codex pet spritesheet size {sheet.size}")
+    return sheet
+
+
+def _pet_loader(row, ms):
+    def load():
+        sheet = _pet_sheet()
+        frames = [sheet.crop((i * PET_FW, row * PET_FH, (i + 1) * PET_FW, (row + 1) * PET_FH))
+                  for i in range(len(ms))]
+        return frames, [d / 1000.0 for d in ms]
+    return load
+
+
+def mascot():
+    """The Codex pet, one spritesheet row per mood, over draw_terminal."""
+    return bs.Mascot({k: _pet_loader(*v) for k, v in PET_MOODS.items()}, draw_terminal,
+                     THEME.bg, name="codex")
+
+
 def _age(secs):
     """How long since Codex last logged anything, in the coarsest unit that is
     still informative: minutes for a break, h:mm for a day, days beyond that."""
@@ -179,7 +222,7 @@ def screen():
     global _SCREEN
     if _SCREEN is None:
         _SCREEN = bs.Screen(
-            theme=THEME, mascot=draw_terminal, badge=badge, notice=notice, sub=sub,
+            theme=THEME, mascot=mascot(), badge=badge, notice=notice, sub=sub,
             waiting="reading...",
             feed=bs.Feed("codex", cx.burn_model, REFETCH_SECS, auth=(cx.AuthError,),
                          nodata=(cx.NoDataError,), stale_after=STALE_AFTER,

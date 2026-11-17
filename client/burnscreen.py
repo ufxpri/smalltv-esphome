@@ -10,7 +10,8 @@ a change to the layout lands on both screens at once.
 What a source provides:
   * a `Theme` — nine colors plus the header title and the spark palette.
   * a model shaped like `claudeusage.BurnModel` / `codexusage.BurnModel`.
-  * a `mascot(d, t)` callable that fills GBOX when no GIF is picked.
+  * a `Mascot` — official art per mood (calm / busy / danger / locked), with a
+    hand-drawn `draw(d, t)` fallback — that fills GBOX when no GIF is picked.
   * the header badge (its trend/stale readout), since only the source knows what
     "no fresh data" means for its own feed.
 
@@ -26,8 +27,9 @@ import random
 import threading
 import time
 from dataclasses import dataclass, field
+from enum import Enum
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 import config as cfg_mod
 import stream as stream_mod
@@ -144,21 +146,18 @@ class Theme:
         return _lerp(self.warn, self.crit, min(1.0, (pct - 85) / 15.0))
 
 
-# ---- optional looping GIF in the lower-right box ----
+# ---- looping animations in the lower-right box ----
 
-class Gif:
-    """A GIF decoded once into RGB frames, advanced by wall-clock time."""
-    def __init__(self, path):
-        self.frames, self.durs, self.total = [], [], 0.0
-        im = Image.open(path)
-        try:
-            while True:
-                self.frames.append(im.convert("RGB").copy())
-                self.durs.append(max(im.info.get("duration", 100) / 1000.0, 0.03))
-                im.seek(im.tell() + 1)
-        except EOFError:
-            pass
-        self.total = sum(self.durs) or 1.0
+class Loop:
+    """Frames with per-frame durations, played on a loop by wall-clock time.
+    The one place playback lives: a panel-picked GIF and a mascot's mood are
+    both a Loop, and differ only in how their frames are prepared."""
+
+    def __init__(self, frames, durs):
+        if not frames or len(frames) != len(durs):
+            raise ValueError("a Loop needs one duration per frame, and frames")
+        self.frames, self.durs = frames, durs
+        self.total = sum(durs) or 1.0
 
     def frame(self, t):
         t %= self.total
@@ -167,6 +166,143 @@ class Gif:
                 return fr
             t -= du
         return self.frames[-1]
+
+
+def gif_frames(path, key_bg=False):
+    """A GIF as ([RGBA frames], [seconds]). `key_bg` turns the flat backdrop
+    sticker GIFs are drawn on (sampled from the top-left pixel) transparent, so
+    a character stands on the screen's own background instead of in a card."""
+    im = Image.open(path)
+    frames, durs = [], []
+    try:
+        while True:
+            frames.append(im.convert("RGBA"))
+            durs.append(max(im.info.get("duration", 100) / 1000.0, 0.03))
+            im.seek(im.tell() + 1)
+    except EOFError:
+        pass
+    if key_bg and frames:
+        key = frames[0].getpixel((0, 0))[:3]
+        frames = [_key_out(f, key) for f in frames]
+    return frames, durs
+
+
+def _key_out(fr, key, tol=24):
+    """`fr` with every pixel within `tol` of `key` made transparent."""
+    r, g, b, a = fr.split()
+    near = [ch.point(lambda v, k=k: 255 if abs(v - k) <= tol else 0)
+            for ch, k in zip((r, g, b), key)]
+    bgmask = ImageChops.multiply(ImageChops.multiply(near[0], near[1]), near[2])
+    return Image.merge("RGBA", (r, g, b, ImageChops.subtract(a, bgmask)))
+
+
+class Gif(Loop):
+    """A GIF picked in the panel, shown as-is: RGB, stretched to the box."""
+
+    def __init__(self, path):
+        frames, durs = gif_frames(path)
+        super().__init__([f.convert("RGB") for f in frames], durs)
+
+
+# ---- the mascot: one animation per mood, chosen by the verdict ----
+
+# The mascots' artwork ships in the repo (third-party art, see its NOTICE) and
+# in the frozen bundle (build/smalltv_widget.spec), next to this module in both.
+MASCOT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "mascots")
+
+class Mood(str, Enum):
+    """What the mascot box is acting out. The only vocabulary a source's art
+    is keyed by, so a misspelt mood is an error at construction, not a mascot
+    that silently never changes."""
+    CALM = "calm"        # none of the below
+    BUSY = "busy"        # usage went up this poll
+    DANGER = "danger"    # on course to hit the limit before the reset
+    LOCKED = "locked"    # a hard limit is used up
+
+    @classmethod
+    def of(cls, m, fx, now):
+        """The mood for this model right now — one mapping for every screen, so
+        the two mascots react to the same things. Danger outranks busy: near the
+        limit nearly every poll gains something, and the warning is the part
+        worth seeing."""
+        if m.state == "locked":
+            return cls.LOCKED
+        if m.state == "danger":
+            return cls.DANGER
+        return cls.BUSY if fx.busy(now) else cls.CALM
+
+
+class Anim(Loop):
+    """A Loop pre-fitted to the mascot box: one crop for the whole loop (or
+    the character would jitter frame to frame), scaled to fit, standing on the
+    box floor over the screen background — so playing a frame is one paste."""
+
+    def __init__(self, frames, durs, bg):
+        bw, bh = px(GBOX[2] - GBOX[0]), px(GBOX[3] - GBOX[1])
+        boxes = [b for b in (f.getbbox() for f in frames) if b]
+        crop = ((min(b[0] for b in boxes), min(b[1] for b in boxes),
+                 max(b[2] for b in boxes), max(b[3] for b in boxes))
+                if boxes else (0, 0) + frames[0].size)
+        cw, ch = crop[2] - crop[0], crop[3] - crop[1]
+        s = min(bw / cw, bh / ch)
+        sw, sh = max(1, round(cw * s)), max(1, round(ch * s))
+        cards = []
+        for f in frames:
+            card = Image.new("RGB", (bw, bh), bg)
+            art = f.crop(crop).resize((sw, sh), Image.LANCZOS)
+            card.paste(art, ((bw - sw) // 2, bh - sh), art)
+            cards.append(card)
+        super().__init__(cards, durs)
+
+
+class Mascot:
+    """The box's character: a Loop per Mood, and a hand-drawn `draw(d, t)` for
+    whenever a mood's art isn't there — not loaded yet, missing, or broken.
+
+    `loaders` maps a Mood to a callable returning (RGBA frames, seconds). Art
+    may need decoding or a download, so it loads off the render thread, and
+    only once the screen is first painted: `stream_usage` builds both screens
+    and must not spend a download on one that is never shown. A mood without
+    art plays CALM's before falling back to the drawing, so a partial set
+    still reads as the official character.
+
+    Thread boundary: the loader thread only adds keys to `_loops`, the render
+    thread only reads them — single-key dict operations, so no lock.
+    """
+
+    def __init__(self, loaders, draw, bg, name="mascot"):
+        unknown = [k for k in loaders if not isinstance(k, Mood)]
+        if unknown:
+            raise ValueError(f"mascot {name}: not a Mood: {unknown}")
+        self._loaders, self._draw, self._bg = dict(loaders), draw, bg
+        self._log = logging.getLogger(name)
+        self._loops = {}
+        self._loading = None
+        self._mood, self._t0 = None, 0.0
+
+    def paint(self, img, d, t, mood):
+        """Fill GBOX with `mood`'s loop at time `t` (or the drawing)."""
+        self._ensure_loading()
+        if mood != self._mood:           # a new mood starts its loop from the top
+            self._mood, self._t0 = mood, t
+        loop = self._loops.get(mood) or self._loops.get(Mood.CALM)
+        if loop is None:
+            self._draw(d, t)
+            return
+        img.paste(loop.frame(t - self._t0), (px(GBOX[0]), px(GBOX[1])))
+
+    def _ensure_loading(self):
+        if self._loading is None:
+            self._loading = threading.Thread(target=self._load, daemon=True,
+                                             name=f"{self._log.name}-art")
+            self._loading.start()
+
+    def _load(self):
+        for mood, load in self._loaders.items():
+            try:
+                self._loops[mood] = Anim(*load(), self._bg)
+            except Exception as e:      # keep the drawn fallback for this mood
+                self._log.warning("mascot art for %s unavailable: %s", mood.value, e)
 
 
 @dataclass
@@ -258,6 +394,10 @@ class BurstFX:
         self._signal_path = signal_path
         self._sig_n = self._read_signal()   # baseline, so a press fires at once
         self._sig_ts = 0.0
+
+    def busy(self, now):
+        """Usage went up within the last poll — the same window the sparks fly in."""
+        return self._rate > 0 and now - self._stamp < self.TTL
 
     def set_burn(self, delta, now=None):
         """Report the utilization gained since the previous poll. Any rise at all
@@ -545,8 +685,8 @@ def render(m, th, mascot, badge, fx, gif=None, t=0.0, sub=""):
         fr = gif.frame(t)
         fr = fr.resize((px(bx1 - bx0), px(by1 - by0)), Image.LANCZOS)
         img.paste(fr, (px(bx0), px(by0)))
-    else:                          # default: the source's own hand-drawn mascot
-        mascot(d, t)
+    else:                          # default: the source's mascot, in the verdict's mood
+        mascot.paint(img, d, t, Mood.of(m, fx, time.time()))
 
     # ---- weekly segment bar ----
     d.text((px(10), px(215)), "WK", font=font(11), fill=th.gray)
@@ -602,7 +742,7 @@ class Screen:
     does in the rotation: there is only one `frame()`.
     """
     theme: Theme
-    mascot: object                # mascot(draw, t) -> fills GBOX when no GIF is picked
+    mascot: Mascot                # fills GBOX, in the verdict's mood, when no GIF is picked
     feed: Feed
     gif: GifPick
     badge: object                 # badge(model, stale) -> (text, color)

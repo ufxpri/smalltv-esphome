@@ -313,7 +313,7 @@ function loadux(){Promise.all([
 // ---- the usage screens' mascot box, one picker per screen keyed by config name ----
 const UGIF={claude:'',codex:''};
 function loadugif(k){fetch('/stickers').then(r=>r.json()).then(n=>{
- let cur=UGIF[k],mascot=k=='codex'?'터미널':'마스코트';
+ let cur=UGIF[k],mascot=k=='codex'?'Codex 펫':'Clawd';
  let none='<div class="thumb none'+(cur?'':' sel')+'" data-n="" onclick="pickugif(\''+k+'\',\'\')">'+mascot+'</div>';
  $(k+'gif').innerHTML=none+n.map(x=>'<img data-n="'+x+'" class="'+(x==cur?'sel':'')
   +'" src="/thumb?name='+x+'" onclick="pickugif(\''+k+'\',\''+x+'\')">').join('')}).catch(e=>{})}

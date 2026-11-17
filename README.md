@@ -49,7 +49,7 @@ it runs out.
   </tr>
   <tr>
     <td width="230" align="center"><img src="docs/usage-codex.png" width="210" alt="OpenAI Codex usage burn monitor"></td>
-    <td><b>Codex usage</b> — the same screen in teal, with a pixel-art terminal in the mascot box. Reads ChatGPT's own Codex usage API, so it reports your <i>account</i>: the machine running Codex does not have to be this one. A third source alternates the two on one connection.</td>
+    <td><b>Codex usage</b> — the same screen in teal, with the Codex pet in the mascot box acting out the verdict (idle, typing, panicking, waiting out the reset). Reads ChatGPT's own Codex usage API, so it reports your <i>account</i>: the machine running Codex does not have to be this one. A third source alternates the two on one connection.</td>
   </tr>
   <tr>
     <td width="230" align="center"><img src="docs/src-stocks.png" width="210" alt="Candlestick chart with moving averages, Bollinger bands, volume and RSI"></td>
@@ -168,8 +168,10 @@ header (CH340); see [CLAUDE.md](CLAUDE.md).
 
 **Unofficial.** This project is not affiliated with, endorsed by, or sponsored by
 GeekMagic, Anthropic, or OpenAI. Claude and Claude Code are trademarks of Anthropic;
-ChatGPT, Codex and OpenAI are trademarks of OpenAI. The pixel-art mascots were drawn
-for this project and are not official artwork.
+ChatGPT, Codex and OpenAI are trademarks of OpenAI. The mascot artwork in
+[`client/assets/mascots/`](client/assets/mascots/) — Clawd and the Codex pet — belongs to
+Anthropic and OpenAI respectively and is included unmodified, outside this project's
+license (see its [NOTICE](client/assets/mascots/NOTICE)).
 
 **The usage screens extract your browser session cookie.** The Chrome extension reads
 the `HttpOnly` session cookie for claude.ai (`sessionKey`) and chatgpt.com
@@ -190,7 +192,10 @@ software is provided as-is, without warranty of any kind — see [LICENSE](LICEN
 
 ## License
 
-[MIT](LICENSE), with one exception: [`components/st7789v/`](components/st7789v/) is a
+[MIT](LICENSE), with two exceptions. The mascot images in
+[`client/assets/mascots/`](client/assets/mascots/) are Anthropic's and OpenAI's artwork, not
+licensed by this project ([NOTICE](client/assets/mascots/NOTICE)). And
+[`components/st7789v/`](components/st7789v/) is a
 modified copy of [ESPHome's st7789v display driver](https://github.com/esphome/esphome/tree/dev/esphome/components/st7789v)
 and keeps [ESPHome's license](https://github.com/esphome/esphome/blob/dev/LICENSE) — GPLv3
 for the C++ files, MIT for the Python. What was changed is listed in its
