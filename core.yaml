@@ -80,6 +80,10 @@ globals:
     type: uint32_t
     restore_value: false
     initial_value: '0'
+  - id: g_net_state        # last drawn link state: 0 none, 1 online, 2 offline, 3 offline + fallback AP up
+    type: uint8_t
+    restore_value: false
+    initial_value: '0'
 
 # ---------------- Display hardware plumbing (shared) ----------------
 spi:
@@ -114,25 +118,35 @@ font:
     id: font_small
     size: 14
 
-# Refresh the (generated) display ONLY while WiFi is connected, so a heavy
-# page can never starve the single core and lock the radio out. Self-healing.
-# And only when needed: the active page is time-driven (Clock), something set
-# g_dirty, or the 30 s safety fallback elapsed (guards against a missed flag).
+# Pages render ONLY while WiFi is connected, so a heavy page can never starve
+# the single core and lock the radio out. Self-healing. And only when needed:
+# the active page is time-driven (Clock), something set g_dirty, or the 30 s
+# safety fallback elapsed (guards against a missed flag).
+#
+# Offline, the dispatcher draws the fixed "No Wi-Fi" screen instead of a page
+# (the network it is looking for, so a hotspot can be made to match). That
+# screen is a handful of text calls, redrawn on a link-state change and
+# otherwise every 10 s — never per second, so the radio keeps the core.
 interval:
   - interval: 1s
     then:
-      - if:
-          condition:
-            wifi.connected:
-          then:
-            - lambda: |-
-                uint32_t now = millis();
-                bool time_page = id(disp_mode).state == "Clock";
-                if (time_page || id(g_dirty) || (now - id(g_last_draw) > 30000)) {
-                  id(my_display)->update();
-                  id(g_dirty) = false;
-                  id(g_last_draw) = now;
-                }
+      - lambda: |-
+          uint32_t now = millis();
+          bool online = wifi::global_wifi_component->is_connected();
+          uint8_t st = online ? 1 : (wifi::global_wifi_component->is_ap_active() ? 3 : 2);
+          bool due;
+          if (online) {
+            bool time_page = id(disp_mode).state == "Clock";
+            due = time_page || id(g_dirty) || (now - id(g_last_draw) > 30000);
+          } else {
+            due = now - id(g_last_draw) > 10000;
+          }
+          if (st != id(g_net_state) || due) {
+            id(my_display)->update();
+            id(g_dirty) = false;
+            id(g_last_draw) = now;
+            id(g_net_state) = st;
+          }
 
 # ---------------- Telemetry ----------------
 text_sensor:

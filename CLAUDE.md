@@ -129,6 +129,12 @@ python tools/build.py measure <page>              # record a page's cost into co
   *unplugging/replugging (cold boot) does NOT accumulate it*. Only crashes/soft-resets
   (power kept on) count. Don't try to trigger safe_mode by power-cycling.
 - `wifi.connected` gating — prevents the silent Wi-Fi-starvation deadlock outright.
+  Pages never render offline. What shows instead is the dispatcher's fixed **"No Wi-Fi"
+  screen** (`OFFLINE_SCREEN` in `tools/build.py`): the SSID + password the device is
+  looking for and the fallback AP's state. It is text-only and redrawn every 10 s, not
+  1 s — keep it that cheap. It exists because a device moved to another network used to
+  sit on a black panel and look dead; with it, start a 2.4 GHz **WPA2** hotspot matching
+  what the screen prints (ESP8266 has no WPA3) and OTA from there.
 - `api: reboot_timeout: 0s` — no spurious reboots when Home Assistant isn't connected.
 - Fallback AP `SmallTV-Ultra Fallback` — reachable at `192.168.4.1` if Wi-Fi fails.
 

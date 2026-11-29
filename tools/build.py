@@ -41,6 +41,36 @@ DISPLAY_TMPL = {
     "stream_port": 6789,   # PC-rendered framebuffer stream (hybrid; viable on the lean clock-only build)
 }
 
+# Drawn instead of any page while Wi-Fi is down: the network the device is
+# looking for (name + password, so a hotspot can be made to match) and the
+# fallback AP. Without it the panel just stays black on a new network, which
+# reads as a dead device. Text only — core.yaml redraws it every 10 s, not 1 s.
+# get_sta() is empty while a scan is in flight, hence the cached copy.
+OFFLINE_SCREEN = r'''if (!wifi::global_wifi_component->is_connected()) {
+  static char _ss[33] = "", _pw[65] = "";
+  wifi::WiFiAP _sta = wifi::global_wifi_component->get_sta();
+  if (!_sta.get_ssid().empty()) {
+    strlcpy(_ss, _sta.get_ssid().c_str(), sizeof(_ss));
+    strlcpy(_pw, _sta.get_password().c_str(), sizeof(_pw));
+  }
+  wifi::WiFiAP _ap = wifi::global_wifi_component->get_ap();
+  bool _apup = wifi::global_wifi_component->is_ap_active();
+  it.printf(14, 14, id(font_med), Color(0xFFB000), TextAlign::TOP_LEFT, "No Wi-Fi");
+  it.line(14, 46, 226, 46, Color(0x2A3542));
+  it.printf(14, 54, id(font_small), Color(0x9AA7B4), TextAlign::TOP_LEFT, "LOOKING FOR");
+  it.printf(14, 72, strlen(_ss) > 18 ? id(font_small) : id(font_med), Color(0xFFFFFF), TextAlign::TOP_LEFT, "%s", _ss[0] ? _ss : "scanning...");
+  it.printf(14, 102, id(font_small), Color(0x9AA7B4), TextAlign::TOP_LEFT, "PASSWORD");
+  it.printf(14, 120, strlen(_pw) > 18 ? id(font_small) : id(font_med), Color(0xFFFFFF), TextAlign::TOP_LEFT, "%s", _pw);
+  it.line(14, 154, 226, 154, Color(0x2A3542));
+  it.printf(14, 162, id(font_small), Color(0x9AA7B4), TextAlign::TOP_LEFT, "OR JOIN SETUP AP");
+  it.printf(226, 162, id(font_small), _apup ? Color(0x00E36B) : Color(0x5A6472), TextAlign::TOP_RIGHT, "%s", _apup ? "ON" : "not yet");
+  it.printf(14, 180, id(font_small), Color(0xFFFFFF), TextAlign::TOP_LEFT, "%s", _ap.get_ssid().c_str());
+  it.printf(14, 198, id(font_small), Color(0x9AA7B4), TextAlign::TOP_LEFT, "pw %s", _ap.get_password().c_str());
+  it.printf(14, 216, id(font_small), Color(0x9AA7B4), TextAlign::TOP_LEFT, "http://192.168.4.1");
+  id(g_last_render) = millis() - _t0;
+  return;
+}'''
+
 def discover():
     pages = {}
     for p in sorted(PAGES_DIR.glob("*/page.yaml")):
@@ -73,9 +103,10 @@ def build_dispatch(selected):
     # Health warning bar (top 6px): hidden when healthy, colored on trouble.
     #   red   = low free heap (memory pressure)
     #   amber = slow render (previous fragment took too long -> overload)
-    #   blue  = weak WiFi (RSSI low; full disconnect freezes the screen instead)
+    #   blue  = weak WiFi (RSSI low; a full disconnect shows OFFLINE_SCREEN instead)
     L = ["uint32_t _t0 = millis();",
          "it.fill(Color(0x000000));",
+         OFFLINE_SCREEN,
          "std::string _m = id(disp_mode).state;",
          "Color _wc; bool _warn = true;",
          "if (ESP.getFreeHeap() < 6000) _wc = Color(0xFF4060);",
