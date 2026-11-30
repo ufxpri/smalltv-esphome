@@ -30,6 +30,10 @@ DEFAULTS = {
     "codex_gif": "",            # ...and in the codex one's (both default to their mascot)
     "usage_rotate": 20.0,       # seconds per screen when the two usage screens alternate
     "log_level": "INFO",        # DEBUG adds the per-poll numbers; see logs.py
+    # The last /apply the panel accepted, as sent ({"src": "stocks", ...}); the
+    # panel replays it when it starts, so a reboot resumes the stream. "off" is
+    # remembered too — stopping on purpose must survive a reboot as well.
+    "last_source": {},
 }
 
 

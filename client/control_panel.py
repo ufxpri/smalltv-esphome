@@ -535,12 +535,34 @@ def apply_source(q):
         extra = [path]
     else:
         extra = []
+    # Remembered only now, past the validation above: a request that was refused
+    # (a video that is gone) must not replace the last one that worked.
+    c = cfg_mod.load()
+    if c["last_source"] != q:
+        c["last_source"] = dict(q)
+        cfg_mod.save(c)
     with APPLY:
         stream.stop_all()
         if src in stream.SOURCES:
             # via stream.start so the detach flags stay in one place (start_new_session
             # is POSIX-only; Windows needs creationflags instead)
             stream.start(src, extra, host=HOST)
+
+
+def restore_source():
+    """Resume the source that was streaming when the panel last went away.
+
+    Sources die with the PC, and the panel is what the widget starts at login, so
+    without this every boot came up on the device's local clock. Skipped when a
+    source is already running: a panel restarted under a live stream (or one
+    started from the CLI) must not tear it down to replay an older choice.
+    """
+    q = cfg_mod.load()["last_source"]
+    src = q.get("src", "")
+    if src not in stream.SOURCES or stream.running():
+        return
+    LOG.info("restoring last source: %s", src)
+    apply_source(q)
 
 
 def set_usage_gif(key, name):
@@ -926,7 +948,8 @@ def main():
         LOG.error("port %d is already in use, not starting (%s)", PORT, e)
         return 1
     threading.Thread(target=poller, daemon=True).start()
-    url = f"http://localhost:{PORT}"
+    bg(restore_source)      # after the bind, so a duplicate instance never streams
+    url =f"http://localhost:{PORT}"
     LOG.info("control panel on %s (device %s)", url, HOST)
     if not NO_BROWSER:      # the widget starts us at login; don't pop a tab every boot
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
