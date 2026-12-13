@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Both usage screens on one device, taking turns.
+"""Agent usage: the Claude and Codex screens on one device, taking turns.
 
 The device accepts a single stream client, so "show Claude and Codex" can't be
 two processes — it has to be one that holds the connection and swaps what it
@@ -8,12 +8,12 @@ hands the list to `burnscreen.run`, which owns the rotation. Each screen is
 still drawn by its own `Screen.frame()`, the same one the standalone sources
 use, so the rotating version cannot drift from them.
 
-    python stream_usage.py [--host IP] [--rotate SECONDS]
+    python stream_usage.py [--host IP] [--claude SECONDS] [--codex SECONDS]
 
-A screen with nothing to draw — an expired key, a feed that has never answered —
-is skipped while the other one is healthy, so one broken key doesn't cost you
-half the time on a notice. If neither can draw, the rotation continues through
-both, because then the notices *are* the information.
+Each screen holds the device for its own number of seconds (the panel's
+`claude_secs` / `codex_secs`), so the one you actually use can get most of the
+time. 0 leaves a screen out. A screen whose key was rejected is NOT skipped: it
+shows the notice in its turn, since that is the thing to go and fix.
 """
 import os
 import sys
@@ -29,21 +29,28 @@ import stream_codex as codex                                # noqa: E402
 MODULES = (claude, codex)
 
 
-def parse_rotate(argv):
-    """`--rotate SECONDS`, else the panel's saved interval."""
+def turn_secs(argv, name):
+    """Seconds `name`'s screen holds the device: `--<name> SECONDS`, else the
+    panel's saved `<name>_secs`. 0 = leave it out; anything else is at least
+    MIN_TURN, below which it is gone before it can be read."""
+    v = cfg_mod.load().get(f"{name}_secs", 0)
     for i, a in enumerate(argv):
-        if a == "--rotate" and i + 1 < len(argv):
-            try:
-                return max(bs.MIN_ROTATE, float(argv[i + 1]))
-            except ValueError:
-                break
-    return max(bs.MIN_ROTATE, cfg_mod.load().get("usage_rotate") or 20.0)
+        if a == f"--{name}" and i + 1 < len(argv):
+            v = argv[i + 1]
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return 0.0
+    return max(bs.MIN_TURN, v) if v > 0 else 0.0
 
 
 def main():
     logs.setup("usage")
-    bs.run([m.screen() for m in MODULES], bs.parse_host(sys.argv[1:]),
-           rotate=parse_rotate(sys.argv[1:]), label="usage")
+    argv = sys.argv[1:]
+    picked = [(m, turn_secs(argv, m.__name__.removeprefix("stream_"))) for m in MODULES]
+    picked = [(m, t) for m, t in picked if t] or [(MODULES[0], bs.MIN_TURN)]
+    bs.run([m.screen() for m, _ in picked], bs.parse_host(argv),
+           turns=[t for _, t in picked], label="usage")
 
 
 if __name__ == "__main__":

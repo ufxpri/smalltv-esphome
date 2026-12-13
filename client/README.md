@@ -38,7 +38,7 @@ change is applied when you press **저장** (globals) or **전송** (source).
 | `stream_sectors.py` | S&P sector heatmap (11 SPDR ETFs + SPY) | — |
 | `stream_claude.py` | Claude usage burn monitor | claude.ai session key |
 | `stream_codex.py` | the same screen for Codex, in teal | chatgpt.com session cookie |
-| `stream_usage.py` | both usage screens, alternating | whichever keys you have |
+| `stream_usage.py` | agent usage: both screens, taking turns (the panel's "Claude · Codex") | whichever keys you have |
 | `stream_gif.py` | animated GIF slideshow | — |
 | `stream_video.py` | video playback | `ffmpeg` on PATH |
 
@@ -106,12 +106,14 @@ The feeds differ, and that is the only behavioural difference between them:
 Both record what they observe into a per-window history file so past bars are
 frozen observations; that bookkeeping and the projection live in `burnmodel.py`.
 
-`stream_usage.py` shows the two in turn. The device takes a single stream
-client, so this can't be two processes: it asks each module for its `Screen` and
-hands the list to `run()`, which holds the one connection. A
-screen that can only show a notice (expired key, feed that never answered) is
-skipped while the other is healthy; if neither can draw, it rotates through both,
-because then the notices are the information. Interval: 패널, or `--rotate`.
+`stream_usage.py` shows the two in turn — it is the panel's one usage source,
+"🤖 Claude · Codex" (the standalone two remain for the CLI). The device takes a
+single stream client, so this can't be two processes: it asks each module for
+its `Screen` and hands the list to `run()`, which holds the one connection. Each
+screen holds the device for its own time (패널, or `--claude SECS --codex SECS`;
+0 leaves a screen out), so the one you use most can get most of the screen. A
+screen whose key was rejected is not skipped — it shows the notice in its turn,
+because an expired key hidden behind the other screen goes unnoticed.
 
 Both cookies are `HttpOnly`, so getting one by hand means DevTools → Application
 → Cookies → copy → paste into the panel. `extension/` is a small Chrome

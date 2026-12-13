@@ -28,7 +28,8 @@ DEFAULTS = {
     "brightness": 70,           # backlight %; the panel shows it without waiting on the device
     "claude_gif": "",           # gif shown in the claude usage screen's box (name in gif_dir)
     "codex_gif": "",            # ...and in the codex one's (both default to their mascot)
-    "usage_rotate": 20.0,       # seconds per screen when the two usage screens alternate
+    "claude_secs": 45.0,        # agent usage: seconds the Claude screen holds the device
+    "codex_secs": 15.0,         # ...and the Codex one (0 = leave that screen out)
     "log_level": "INFO",        # DEBUG adds the per-poll numbers; see logs.py
     # The last /apply the panel accepted, as sent ({"src": "stocks", ...}); the
     # panel replays it when it starts, so a reboot resumes the stream. "off" is

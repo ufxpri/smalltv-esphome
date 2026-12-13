@@ -75,7 +75,6 @@ h1{font-size:17px;font-weight:600;margin:0 0 3px}
 .src.on{color:#fff}
 .src[data-k=furnace].on{background:#c0552f}.src[data-k=stickers].on{background:#3a7d5d}
 .src[data-k=stocks].on{background:#2f7d4f}.src[data-k=sectors].on{background:#7d5a2f}
-.src[data-k=claude].on{background:#c0552f}.src[data-k=codex].on{background:#12806a}
 .src[data-k=usage].on{background:linear-gradient(100deg,#c0552f 45%,#12806a 55%)}
 .src[data-k=video].on{background:#3a5a9d}.src[data-k=off].on{background:#555a63}
 .mon{display:flex;gap:14px;align-items:center}
@@ -113,6 +112,7 @@ input[type=range]{flex:1;accent-color:#d97757}#bv{min-width:42px;text-align:righ
 .apply.dirty::after{content:' •'}
 .hint{font-size:12px;color:#7c8b99;margin-top:8px;text-align:center;min-height:15px}
 .pane{display:none}.pane.show{display:block}
+.seg label.turn{margin-left:0;font-size:13px;color:#e7e2da}.seg label.turn input{width:72px}
 .logbar{display:flex;gap:7px;align-items:center;margin-bottom:8px}
 .logbar select{flex:1;min-width:0;border:0;border-radius:9px;background:#22242b;color:#e7e2da;padding:8px 10px;font-size:12.5px}
 #logbox{height:190px;overflow:auto;background:#0b0c0f;border-radius:10px;padding:9px 11px;
@@ -172,45 +172,42 @@ input[type=range]{flex:1;accent-color:#d97757}#bv{min-width:42px;text-align:righ
   <button class=src data-k=stickers onclick="sel('stickers')">😺 스티커</button>
   <button class=src data-k=stocks onclick="sel('stocks')">📈 주식</button>
   <button class=src data-k=sectors onclick="sel('sectors')">🗺️ 섹터</button>
-  <button class=src data-k=claude onclick="sel('claude')">🤖 Claude</button>
-  <button class=src data-k=codex onclick="sel('codex')">⌨️ Codex</button>
-  <button class=src data-k=usage onclick="sel('usage')">🔁 번갈아</button>
+  <button class=src data-k=usage onclick="sel('usage')">🤖 Claude · Codex</button>
   <button class=src data-k=video onclick="sel('video')">🎥 영상</button>
   <button class=src data-k=off onclick="sel('off')">⏻ 끄기</button>
  </div>
 
  <div class=pane data-p=furnace><div class=sec>CPU 부하를 용광로 불꽃으로 그립니다. 설정 없음.</div></div>
  <div class=pane data-p=sectors><div class=sec>S&amp;P 섹터 히트맵. 설정 없음.</div></div>
- <div class=pane data-p=claude>
-  <div class=sec>Claude 사용량: 5시간 창의 소진 추이와 100% 도달 예측. claude.ai 한도 API에서 읽습니다.</div>
+ <div class=pane data-p=usage>
+  <div class=sec>Agent 사용량 — Claude와 Codex 화면을 한 연결에서 번갈아 보여줍니다.
+   키가 거부된 화면도 건너뛰지 않고 제 차례에 안내를 띄웁니다.</div>
+  <div class=sec>화면별 표시 시간 (초) — 0이면 그 화면은 빼고 보여줍니다</div>
+  <div class=seg>
+   <label class=turn>Claude <input id=tclaude type=number min=0 max=3600 step=1 value=45 oninput="dirty('s')"></label>
+   <label class=turn>Codex <input id=tcodex type=number min=0 max=3600 step=1 value=15 oninput="dirty('s')"></label>
+  </div>
+
+  <div class=sec><b>Claude</b> — claude.ai 한도 API에서 읽습니다</div>
   <div class=sec id=ckstat>세션 키 확인 중…</div>
   <div class=seg><input id=cksk type=password spellcheck=false placeholder="세션 키  sk-ant-sid02-…"></div>
   <div class=seg><input id=ckorg type=text spellcheck=false placeholder="조직 ID (비우면 자동 감지)"></div>
   <div class=seg><button onclick="savekey()">세션 키 저장</button></div>
   <div class=hint id=ckhint></div>
-  <div class=sec>우하단 박스 — 기본은 Claude 마스코트, GIF로 교체 가능</div>
-  <div class=thumbs id=claudegif></div>
-  <div class=seg><button onclick="post('/burst')">💥 폭발 테스트</button></div>
- </div>
- <div class=pane data-p=codex>
-  <div class=sec>Codex 사용량: 같은 화면을 Codex 색으로. chatgpt.com 사용량 API에서 읽으므로
-   Codex를 다른 컴퓨터에서 돌려도 그대로 보입니다.</div>
+
+  <div class=sec><b>Codex</b> — chatgpt.com 사용량 API에서 읽습니다</div>
   <div class=sec id=cxstat>세션 쿠키 확인 중…</div>
   <div class=seg><input id=cxsk type=password spellcheck=false
    placeholder="__Secure-next-auth.session-token 값"></div>
   <div class=seg><button onclick="savecx()">세션 쿠키 저장</button></div>
   <div class=hint id=cxhint>chatgpt.com → 개발자도구 → Application → Cookies → __Secure-next-auth.session-token</div>
-  <div class=sec>우하단 박스 — 기본은 터미널 애니메이션, GIF로 교체 가능</div>
+  <div class=sec>키는 Chrome 확장이 로그인된 브라우저에서 자동으로 보내 줍니다 — 위 입력은 수동용입니다.</div>
+
+  <div class=sec>우하단 박스 · Claude — 기본은 Clawd, GIF로 교체 가능</div>
+  <div class=thumbs id=claudegif></div>
+  <div class=sec>우하단 박스 · Codex — 기본은 Codex 펫, GIF로 교체 가능</div>
   <div class=thumbs id=codexgif></div>
   <div class=seg><button onclick="post('/burst')">💥 폭발 테스트</button></div>
- </div>
- <div class=pane data-p=usage>
-  <div class=sec>Claude와 Codex 사용량 화면을 한 연결에서 번갈아 보여줍니다. 각 화면의 키·GIF
-   설정은 위의 Claude / Codex 창에서 그대로 쓰입니다.</div>
-  <div class=sec id=uxstat>키 상태 확인 중…</div>
-  <div class=sec>전환 간격 (초)</div>
-  <div class=seg><input id=urot type=number min=5 max=600 step=1 value=20 oninput="dirty('s')"></div>
-  <div class=sec>키가 없거나 만료된 화면은 건너뜁니다 — 둘 다 못 그릴 때만 안내 화면이 번갈아 뜹니다.</div>
  </div>
  <div class=pane data-p=off><div class=sec>스트리밍을 멈추고 기기의 로컬 시계 화면으로 돌아갑니다.</div></div>
 
@@ -304,12 +301,6 @@ function savecx(){
    else{flash($('cxhint'),'실패: '+(j.error||'알 수 없는 오류'))}
   }).catch(e=>{flash($('cxhint'),'요청 실패')})}
 
-function loadux(){Promise.all([
-  fetch('/claude_status').then(r=>r.json()).catch(e=>({})),
-  fetch('/codex_status').then(r=>r.json()).catch(e=>({}))]).then(([c,x])=>{
- $('uxstat').textContent='Claude '+(c.saved?'키 있음':'키 없음')
-   +' · Codex '+(x.saved?'키 있음':(x.found?'키 없음 (로컬 로그)':'키 없음'));}).catch(e=>{})}
-
 // ---- the usage screens' mascot box, one picker per screen keyed by config name ----
 const UGIF={claude:'',codex:''};
 function loadugif(k){fetch('/stickers').then(r=>r.json()).then(n=>{
@@ -324,17 +315,18 @@ function pickugif(k,n){UGIF[k]=n;post('/'+k+'_gif?name='+encodeURIComponent(n));
 let SEL='furnace',CUR=null,TK=[],PICK='';
 function sel(k){SEL=k;marksel();
  document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('show',p.dataset.p===k));
- // The codex reading is a file scan, so refresh it when its pane opens rather
- // than on the 3 s status poll.
- if(k=='codex')loadcx();
- if(k=='usage')loadux();
+ // Both readings make a live request, so refresh them when the pane opens
+ // rather than on the 3 s status poll.
+ if(k=='usage'){loadck();loadcx()}
  $('send').textContent=k=='off'?'중지':'전송';dirty('s')}
+// claude / codex alone are CLI-only now; the panel shows them as agent usage.
+const AS={claude:'usage',codex:'usage'};
 function marksel(){document.querySelectorAll('.src').forEach(b=>{
  b.classList.toggle('sel',b.dataset.k===SEL);b.classList.toggle('on',b.dataset.k===CUR)})}
 function sendSrc(){
  let q='/apply?src='+SEL;
  if(SEL=='stocks')q+='&tickers='+encodeURIComponent(TK.join(','))+'&rotate='+($('rot').value||15);
- if(SEL=='usage')q+='&rotate='+($('urot').value||20);
+ if(SEL=='usage')q+='&claude='+($('tclaude').value||0)+'&codex='+($('tcodex').value||0);
  if(SEL=='stickers')q+='&pick='+encodeURIComponent(PICK);
  if(SEL=='video'){if(!VSEL){flash($('shint'),'영상을 업로드하거나 목록에서 선택하세요');return}
   q+='&name='+encodeURIComponent(VSEL)}
@@ -421,7 +413,7 @@ function favicon(s){
 function fmt(s){s=+s;if(!s)return '—';let h=s/3600|0,m=(s%3600)/60|0;return h?h+'h '+m+'m':m+'m '+(s%60|0)+'s'}
 async function tick(){try{let s=await(await fetch('/status')).json();
  $('status').innerHTML='<span style="color:'+(s.online?'#5fbf7f':'#bf6b6b')+'">●</span> '+(s.online?'online':'offline')+'  '+s.host;
- CUR=s.current;marksel();
+ CUR=AS[s.current]||s.current;marksel();
  favicon(s);
  heap.textContent=s.heap?((s.heap/1024).toFixed(1)+' KB'):'—';
  rssi.textContent=s.rssi!=null?(Math.round(s.rssi)+' dBm'):'—';
@@ -449,10 +441,10 @@ $('tk').addEventListener('keydown',e=>{if(e.key=='Enter')addtk()});
 $('br').addEventListener('change',()=>dirty('g'));
 fetch('/status').then(r=>r.json()).then(s=>{
  TK=s.tickers||[];rendertk();$('rot').value=s.ticker_rotate||15;
- $('urot').value=s.usage_rotate||20;
+ $('tclaude').value=s.claude_secs??45;$('tcodex').value=s.codex_secs??15;
  if(s.brightness!=null){$('br').value=s.brightness;bv.textContent=s.brightness+'%'}
  UGIF.claude=s.claude_gif||'';UGIF.codex=s.codex_gif||'';loadugif('claude');loadugif('codex');
- sel(s.current||'furnace');clean('s')});
+ sel(AS[s.current]||s.current||'furnace');clean('s')});
 thumbs();vids();tick();loadck();loadcx();
 loglist().then(loadlog);setInterval(()=>{loglist();loadlog()},5000);
 setInterval(tick,3000);setInterval(mon,250);
@@ -515,12 +507,13 @@ def apply_source(q):
         extra = [*c["tickers"], "--rotate", str(c["ticker_rotate"])]
     elif src == "usage":
         c = cfg_mod.load()
-        try:
-            c["usage_rotate"] = max(5.0, float(q.get("rotate", 20)))
-        except ValueError:
-            pass
+        for k in ("claude", "codex"):
+            try:
+                c[f"{k}_secs"] = max(0.0, min(3600.0, float(q.get(k, c[f"{k}_secs"]))))
+            except ValueError:
+                pass
         cfg_mod.save(c)
-        extra = ["--rotate", str(c["usage_rotate"])]
+        extra = ["--claude", str(c["claude_secs"]), "--codex", str(c["codex_secs"])]
     elif src == "stickers":
         name = q.get("pick", "")
         extra = [GIFDIR, *(["--pick", name] if name else [])]
@@ -558,6 +551,8 @@ def restore_source():
     started from the CLI) must not tear it down to replay an older choice.
     """
     q = cfg_mod.load()["last_source"]
+    if q.get("src") in ("claude", "codex"):     # the panel no longer offers them alone
+        q = {"src": "usage"}
     src = q.get("src", "")
     if src not in stream.SOURCES or stream.running():
         return
@@ -767,7 +762,8 @@ class Handler(BaseHTTPRequestHandler):
             st.update(log_level=c["log_level"],
                       tickers=c["tickers"], ticker_rotate=c["ticker_rotate"],
                       brightness=c["brightness"], claude_gif=c["claude_gif"],
-                      codex_gif=c["codex_gif"], usage_rotate=c["usage_rotate"])
+                      codex_gif=c["codex_gif"], claude_secs=c["claude_secs"],
+                      codex_secs=c["codex_secs"])
             self._send(200, "application/json", json.dumps(st).encode())
         elif p == "/claude_status":
             self._send(200, "application/json", json.dumps(claudeusage.secret_status()).encode())

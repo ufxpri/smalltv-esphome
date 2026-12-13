@@ -489,7 +489,7 @@ class Feed:
     @property
     def ready(self):
         """There is a model to draw and no dead end to report — i.e. this screen
-        is worth showing. A rotation uses this to skip a feed that can't answer."""
+        is animating. `run` uses it to slow a notice screen to 2 pushes a second."""
         return self.model is not None and not self.auth and not self.nodata
 
     def start(self):
@@ -729,7 +729,7 @@ def render_notice(th, head, *lines):
 # ---- a screen, and the loop that drives one or more of them ----
 
 FPS = 10.0                # smooth GIF / mascot / burst playback
-MIN_ROTATE = 5.0          # below this the countdowns are unreadable
+MIN_TURN = 5.0            # below this a screen is gone before it can be read
 
 
 @dataclass
@@ -777,38 +777,35 @@ def parse_host(argv):
     return None
 
 
-def next_screen(screens, cur, switched, now, rotate):
+def next_screen(turns, cur, switched, now):
     """(index, switched_at) for this frame.
 
-    Two rules: a healthy screen keeps its full turn, and a screen that can only
-    show a notice yields immediately to one that can show numbers.
+    Each screen holds the device for its own `turns[i]` seconds, then hands over
+    to the next — healthy or not. A screen whose key was rejected shows that
+    notice in its turn: an expired key is something to see and fix, and hiding
+    it behind the other screen is how one went unnoticed. To leave a screen out,
+    don't pass it (that is what a 0-second turn means in `stream_usage`).
     """
-    pool = [i for i, sc in enumerate(screens) if sc.ready]
-    if not pool:                       # nothing to draw anywhere: rotate anyway
-        pool = list(range(len(screens)))
-    elif cur not in pool:              # ours went dark while another is fine
-        return pool[0], now
-    if now - switched < rotate:
+    if len(turns) < 2 or now - switched < turns[cur]:
         return cur, switched
-    if len(pool) == 1:                 # only one worth showing — stay on it
-        return pool[0], now
-    return next((i for i in pool if i > cur), pool[0]), now
+    return (cur + 1) % len(turns), now
 
 
-def run(screens, host=None, rotate=None, label="usage"):
-    """Hold the device's one stream client and draw `screens`, rotating if asked.
+def run(screens, host=None, turns=None, label="usage"):
+    """Hold the device's one stream client and draw `screens`, taking turns.
 
-    Everything about being a stream source lives here — the connect/retry loop,
-    the frame pacing, and the fact that a notice screen has nothing to animate
-    so it can be pushed twice a second instead of ten times.
+    `turns` is seconds per screen, in the same order (only read with two or
+    more screens). Everything about being a stream source lives here — the
+    connect/retry loop, the frame pacing, and the fact that a notice screen has
+    nothing to animate so it can be pushed twice a second instead of ten times.
     """
     log = logging.getLogger(label)
     s = Streamer(resolve_host(host), PORT)
     for sc in screens:
         sc.feed.start()
     if len(screens) > 1:
-        log.info("rotating %s every %.0fs",
-                 " / ".join(sc.theme.title for sc in screens), rotate)
+        log.info("rotating %s", " / ".join(f"{sc.theme.title} {t:.0f}s"
+                                           for sc, t in zip(screens, turns)))
     t0 = time.time()
     cur, switched = 0, t0
     while True:
@@ -818,7 +815,7 @@ def run(screens, host=None, rotate=None, label="usage"):
                 frame_start = time.time()
                 if len(screens) > 1:
                     was = cur
-                    cur, switched = next_screen(screens, cur, switched, frame_start, rotate)
+                    cur, switched = next_screen(turns, cur, switched, frame_start)
                     if cur != was:
                         log.debug("showing %s", screens[cur].theme.title)
                 sc = screens[cur]
